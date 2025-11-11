@@ -1,0 +1,57 @@
+# ===============================================================
+# AMR LiDAR Configuration File
+# ===============================================================
+# This file configures all LiDARs on the robot. The launch file
+# will automatically create a node for each entry in this list.
+#
+# Angle parameters can be any value (e.g., -90, 270, 450) and
+# will be automatically normalized.
+# ===============================================================
+
+lidar_configs:
+  # --- Front LiDAR for Navigation ---
+  -
+    node_name: "front_lidar"
+    topic_name: "scan_front"
+    frame_id: "laser_front"
+
+    # Connection settings
+    udp_ip: "192.168.0.12"
+    udp_port: 8089
+
+    # --- Filtering Settings ---
+    # Keep a wide 270-degree forward view.
+    angle_min_degrees: -135.0
+    angle_max_degrees: 135.0
+    angle_filter_inverted: false
+
+    # --- LiDAR Driver Settings ---
+    # Use angle compensation for a denser, cleaner scan before filtering.
+    angle_compensate: true
+    inverted: false
+    scan_mode: "Sensitivity"
+
+  # --- Rear LiDAR for Safety ---
+  -
+    node_name: "rear_lidar"
+    topic_name: "scan_rear"
+    frame_id: "laser_rear"
+
+    # Connection settings
+    udp_ip: "192.168.0.13" # Note: Different IP for the second LiDAR
+    udp_port: 8089
+
+    # --- Filtering Settings ---
+    # Remove the front 90-degree arc, keeping everything else.
+    angle_min_degrees: 90.0
+    angle_max_degrees: 360.0
+    angle_filter_inverted: true
+
+    # --- LiDAR Driver Settings ---
+    # Process the raw scan data without compensation.
+    angle_compensate: false
+    inverted: false
+    scan_mode: "Standard"
+
+
+

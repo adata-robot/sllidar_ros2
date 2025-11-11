@@ -59,15 +59,23 @@ ament_target_dependencies(sllidar_client
   std_srvs
   sensor_msgs
 )
+
+add_executable(sllidar_node_filter	src/sllidar_node_filter.cpp ${SLLIDAR_SDK_SRC})
+ament_target_dependencies(sllidar_node_filter
+  rclcpp
+  std_srvs
+  sensor_msgs
+)
+
 ################################################################################
 # Install
 ################################################################################
-install(DIRECTORY launch rviz
+install(DIRECTORY launch rviz config
   DESTINATION share/${PROJECT_NAME}
 )
 
 install(
-  TARGETS sllidar_node sllidar_client
+  TARGETS sllidar_node sllidar_client sllidar_node_filter
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 
