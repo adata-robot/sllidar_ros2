@@ -12,11 +12,11 @@ lidar_configs:
   # --- Front LiDAR for Navigation ---
   -
     node_name: "front_lidar"
-    topic_name: "scan_front"
-    frame_id: "laser_front"
+    topic_name: "front_scan_ori"
+    frame_id: "front_laser"
 
     # Connection settings
-    udp_ip: "192.168.0.12"
+    udp_ip: "192.168.0.11"
     udp_port: 8089
 
     # --- Filtering Settings ---
@@ -34,18 +34,18 @@ lidar_configs:
   # --- Rear LiDAR for Safety ---
   -
     node_name: "rear_lidar"
-    topic_name: "scan_rear"
-    frame_id: "laser_rear"
+    topic_name: "rear_scan_ori"
+    frame_id: "rear_laser"
 
     # Connection settings
-    udp_ip: "192.168.0.13" # Note: Different IP for the second LiDAR
+    udp_ip: "192.168.0.12" # Note: Different IP for the second LiDAR
     udp_port: 8089
 
     # --- Filtering Settings ---
     # Remove the front 90-degree arc, keeping everything else.
-    angle_min_degrees: 90.0
-    angle_max_degrees: 360.0
-    angle_filter_inverted: true
+    angle_min_degrees: -135.0
+    angle_max_degrees: 135.0
+    angle_filter_inverted: false
 
     # --- LiDAR Driver Settings ---
     # Process the raw scan data without compensation.
