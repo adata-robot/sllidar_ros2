@@ -18,6 +18,7 @@
 #include <vector>
 #include <cmath> // For fmod
 #include <algorithm> // For std::swap
+#include <chrono>
 
 #ifndef _countof
 #define _countof(_Array) (int)(sizeof(_Array) / sizeof(_Array[0]))
@@ -73,6 +74,15 @@ class SLlidarNode : public rclcpp::Node
             } else if (param.get_name() == "angle_filter_inverted") {
                 RCLCPP_INFO(this->get_logger(), "Updating angle_filter_inverted to: %s", param.as_bool() ? "true" : "false");
                 angle_filter_inverted_ = param.as_bool();
+
+            } else if (param.get_name() == "scan_stamp") {
+                if (param.as_string() != "mid" && param.as_string() != "start") {
+                    result.successful = false;
+                    result.reason = "scan_stamp must be \"mid\" or \"start\"";
+                    return result;
+                }
+                RCLCPP_INFO(this->get_logger(), "Updating scan_stamp to: %s", param.as_string().c_str());
+                scan_stamp_ = param.as_string();
             }
         }
         return result;
@@ -95,6 +105,9 @@ class SLlidarNode : public rclcpp::Node
         this->declare_parameter<double>("angle_min_degrees", 0.0);
         this->declare_parameter<double>("angle_max_degrees", 360.0);
         this->declare_parameter<bool>("angle_filter_inverted", false);
+        // "mid": stamp = mean measurement time of the published rays. "start": the old stamp, taken
+        // when grabScanDataHq() starts waiting, about half a revolution before the rays' mean.
+        this->declare_parameter<std::string>("scan_stamp", "mid");
         
         this->get_parameter_or<std::string>("channel_type", channel_type, "serial");
         this->get_parameter_or<std::string>("tcp_ip", tcp_ip, "192.168.0.7"); 
@@ -123,6 +136,12 @@ class SLlidarNode : public rclcpp::Node
         angle_max_ = DEG2RAD(internal_max_deg);
         
         this->get_parameter_or<bool>("angle_filter_inverted", angle_filter_inverted_, false);
+        this->get_parameter_or<std::string>("scan_stamp", scan_stamp_, "mid");
+        if (scan_stamp_ != "mid" && scan_stamp_ != "start") {
+            RCLCPP_WARN(this->get_logger(), "Unknown scan_stamp \"%s\", using \"mid\"", scan_stamp_.c_str());
+            scan_stamp_ = "mid";
+        }
+        RCLCPP_INFO(this->get_logger(), "scan_stamp: %s", scan_stamp_.c_str());
 
         RCLCPP_INFO(this->get_logger(), "User angle range set to [%.2f, %.2f] deg. Internal range: [%.2f, %.2f] deg. Inverted: %s", 
             angle_min_deg, angle_max_deg, internal_min_deg, internal_max_deg, angle_filter_inverted_ ? "true" : "false");
@@ -213,6 +232,26 @@ class SLlidarNode : public rclcpp::Node
         return node.angle_z_q14 * 90.f / 16384.f;
     }
 
+    // Mean measurement time of the rays in nodes. The SDK timestamps the first sample of each
+    // revolution (CLOCK_MONOTONIC, transmission delay already removed); a sample at hardware angle a
+    // was measured about a/360 of a revolution after it.
+    rclcpp::Time measured_stamp(sl_u64 begin_us, size_t raw_count,
+                                const std::vector<sl_lidar_response_measurement_node_hq_t>& nodes)
+    {
+        const rclcpp::Time ros_now = this->now();
+        const int64_t mono_now_us = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        const rclcpp::Time begin = ros_now - rclcpp::Duration::from_nanoseconds((mono_now_us - (int64_t)begin_us) * 1000);
+        const double revolution = raw_count * us_per_sample_ * 1e-6;
+        double frac = 0.0;
+        for (const auto& n : nodes) frac += getAngle(n) / 360.0;
+        frac /= nodes.size();
+        RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 60000,
+            "scan_stamp mid: revolution began %.1f ms ago, lasts %.1f ms (%zu samples), stamp at %.0f%% of it",
+            (ros_now - begin).seconds() * 1e3, revolution * 1e3, raw_count, frac * 100);
+        return begin + rclcpp::Duration::from_seconds(frac * revolution);
+    }
+
     void publish_scan(rclcpp::Publisher<sensor_msgs::msg::LaserScan>::SharedPtr& pub,
                   const std::vector<sl_lidar_response_measurement_node_hq_t>& nodes_to_publish,
                   rclcpp::Time start,
@@ -300,6 +339,7 @@ public:
             return -1;
         }
         max_distance = (float)current_scan_mode.max_distance;
+        us_per_sample_ = current_scan_mode.us_per_sample;
         
         // Re-enable calculation for angle_compensate_multiple
         angle_compensate_multiple = (int)(1000*1000/current_scan_mode.us_per_sample/scan_frequency)/360.0 + 1;
@@ -313,8 +353,9 @@ public:
             sl_lidar_response_measurement_node_hq_t nodes[8192];
             size_t   count = _countof(nodes);
 
+            sl_u64 scan_begin_us = 0;
             start_scan_time = this->now();
-            op_result = drv->grabScanDataHq(nodes, count);
+            op_result = drv->grabScanDataHqWithTimeStamp(nodes, count, scan_begin_us);
             end_scan_time = this->now();
             scan_duration = (end_scan_time - start_scan_time).seconds();
 
@@ -397,7 +438,11 @@ public:
                         }
                     }
                     
-                    publish_scan(scan_pub, final_nodes, start_scan_time, scan_duration, inverted, max_distance, frame_id);
+                    if (!final_nodes.empty()) {
+                        const rclcpp::Time stamp = (scan_stamp_ == "mid")
+                            ? measured_stamp(scan_begin_us, count, final_nodes) : start_scan_time;
+                        publish_scan(scan_pub, final_nodes, stamp, scan_duration, inverted, max_distance, frame_id);
+                    }
                 }
             }
             rclcpp::spin_some(this->get_node_base_interface());
@@ -422,6 +467,8 @@ public:
     size_t angle_compensate_multiple = 1;
     double angle_min_ = 0.0, angle_max_ = 2.0 * M_PI;
     bool angle_filter_inverted_ = false;
+    std::string scan_stamp_ = "mid";
+    float us_per_sample_ = 0.0f;
 
     ILidarDriver * drv;    
 };

@@ -1,3 +1,55 @@
+## v1.1.0 — 2026-11-13
+
+| | |
+|---|---|
+| Upstream project | [Slamtec/sllidar_ros2](https://github.com/Slamtec/sllidar_ros2) |
+| Upstream release | 1.0.1 |
+| Last upstream commit | `3430009` (2024-06-17) |
+
+| Package | Version | Origin |
+|---|---|---|
+| `sllidar_ros2` | 1.1.0 | upstream 1.0.1 |
+
+| Parameter | Values | Default | Runtime |
+|---|---|---|---|
+| `scan_stamp` | `mid`, `start` | `mid` | settable |
+
+Stamp each scan at the mean measurement time of its published rays.
+`sllidar_node_filter` used to stamp a scan when it started waiting for the
+revolution, about 50 ms before the rays were measured on average. AMCL looks
+up odom at that stamp, so while the robot turns it fits the scan with a stale
+heading and keeps a yaw error of about 0.8 × ω × 50 ms after it stops
+(2.3° at 1 rad/s).
+
+- The new parameter `scan_stamp` picks the stamp. `mid` (default) takes the
+  revolution start reported by the SDK plus the mean angle fraction of the
+  kept rays; `start` restores the old stamp. Both can be set at runtime.
+- Real robot (2026-10-30), runtime A/B between `start` and `mid`: the heading
+  bias after in-place turns dropped by 0.4°, 0.9°, 1.0° and 2.7° at 0.3 to
+  1.0 rad/s (predicted from the 50 ms offset: 0.6°, 1.0°, 1.7° and 2.1°).
+- Only `sllidar_node_filter` changes; the upstream `sllidar_node` is untouched.
+
+The interface is extended, not changed: topics, frames and the existing
+parameters stay the same, and a launch file that does not set `scan_stamp`
+keeps working. It does get the new `mid` stamp; set `scan_stamp` to `start`
+for the old behavior. `package.xml` moves to `1.1.0`.
+
+每筆 scan 的時間戳改成它發布出去的雷射點的平均量測時間。`sllidar_node_filter`
+原本在開始等這一圈資料時就打時間戳，平均比雷射點實際量到的時間早約 50 ms。
+AMCL 用這個時間戳去查 odom，所以車子旋轉時會拿舊的朝向去對 scan，停下後留下約
+0.8 × ω × 50 ms 的角度誤差（1 rad/s 時 2.3°）。
+
+- 新參數 `scan_stamp` 決定時間戳。`mid`（預設）用 SDK 回報的這一圈開始時間，
+  加上保留下來的雷射點平均角度比例；`start` 是原本的時間戳。兩者都可以在執行中切換。
+- 實車（2026-10-30）在執行中 A/B 切換 `start` 與 `mid`：原地旋轉後的朝向偏差在
+  0.3 到 1.0 rad/s 分別少了 0.4°、0.9°、1.0°、2.7°（由 50 ms 偏移預估為 0.6°、1.0°、
+  1.7°、2.1°）。
+- 只改了 `sllidar_node_filter`，上游的 `sllidar_node` 沒動。
+
+介面是擴充、不是修改：topic、frame 與原有參數都不變，沒有設定 `scan_stamp` 的
+launch 檔照樣能用，但會改用新的 `mid` 時間戳；要原本的行為就把 `scan_stamp` 設成
+`start`。`package.xml` 改為 `1.1.0`。
+
 ## v1.0.0 — 2026-10-06
 
 | | |
